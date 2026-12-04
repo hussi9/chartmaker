@@ -1,0 +1,4 @@
+{
+  "_note": "No per-file tests: the factory-verify job runs the full scripts/check.sh (tsc, oxlint, vitest, build, bundle budget, api smoke) on every PR head.",
+  "tests": null
+}

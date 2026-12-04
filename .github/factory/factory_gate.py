@@ -9,9 +9,13 @@ FACTORY_AUTOMERGE ('on' enables merging; anything else is the kill switch), GITH
 Rules: .github/factory/factory-risk-policy.json via .github/factory/factory_risk.py (the same code the Mini builder uses).
 A PR is auto only if ALL hold: admitted repo, risk:low, factory/* head branch in this repo, opened by the App bot, not a draft,
 <= 400 changed lines and 20 files, no denylisted path or content, repo allows auto-merge (a release repo never does: a merge there is a
-production release of a live site), FACTORY_AUTOMERGE is 'on', and every required check is green on the exact head sha.
+production release of a live site), FACTORY_AUTOMERGE is 'on', every required check is green on the exact head sha, AND the PR itself does not
+say it is unfinished: no `needs-fix` label, a body line `- done_when: met`, and a body `- tests:` line with no nonzero `rc N` (v2, Dec 4 2026:
+PR #6 on aimasterz-workspace merged with `tests: test_validate_agents.py rc 1`; a failing test or an unmet done-when now blocks in the gate).
+
+  factory_gate.py verify     (factory-verify job) run the tests the PR touches, from .github/factory/factory-verify.json, on the PR tree
 """
-import json, os, sys, urllib.error, urllib.request
+import json, os, re, subprocess, sys, urllib.error, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -80,6 +84,7 @@ def evaluate(repo, n, env=os.environ):
         reasons.append("author_is_not_the_factory_app")
     if pr.get("draft"):
         reasons.append("draft")
+    reasons.extend(body_reasons(pr.get("body"), labels))
     if env.get("FACTORY_AUTOMERGE") != policy["gate"]["auto_merge_on_value"]:
         reasons.append("auto_merge_switch_is_off")
     decision = result["decision"]
@@ -88,6 +93,31 @@ def evaluate(repo, n, env=os.environ):
     if decision == "hold" and not reasons:
         reasons = result["reasons"]
     return policy, pr, decision, sorted(set(reasons)), result
+
+
+TESTS_RC = re.compile(r"\brc\s+(-?\d+)")
+BAD_LABELS = ("needs-fix",)
+
+
+def body_reasons(body, labels):
+    """Reasons the PR must not auto-merge because the factory's own record in the PR says it is unfinished or red. Fail closed:
+    a missing done_when line or a missing tests line holds the PR too."""
+    body = body or ""
+    out = []
+    for l in BAD_LABELS:
+        if l in labels:
+            out.append("label_" + l.replace("-", "_"))
+    m = re.search(r"^[-*]\s*done_when:\s*([A-Za-z]+)", body, re.M)
+    if not m:
+        out.append("done_when_missing_in_body")
+    elif m.group(1).lower() != "met":
+        out.append("done_when_not_met")
+    t = re.search(r"^[-*]\s*tests:(.*)$", body, re.M)
+    if not t:
+        out.append("tests_line_missing_in_body")
+    elif any(int(x) != 0 for x in TESTS_RC.findall(t.group(1))):
+        out.append("factory_tests_not_green")
+    return out
 
 
 def checks_green(repo, sha, required):
@@ -137,5 +167,44 @@ def cmd_merge():
     return 0 if st == 200 else 3
 
 
+def touched_tests(files, cfg, exists):
+    """Test files to run for a PR: changed files matching cfg['match'], plus the sibling test_<name> of any changed source file."""
+    pat = re.compile(cfg["match"]); out = []
+    for f in files:
+        cands = [f] if pat.search(f) else []
+        d, b = os.path.split(f)
+        cands.append(os.path.join(d, "test_" + b))
+        for c in cands:
+            if pat.search(c) and exists(c) and c not in out:
+                out.append(c)
+    return sorted(out)
+
+
+def cmd_verify():
+    """factory-verify: run the touched tests on the PR tree. The PR code runs here, so the token never reaches the child process."""
+    repo, n = os.environ["REPO"], os.environ["PR"]
+    root = Path(os.environ.get("VERIFY_ROOT", "head")).resolve()
+    cfgp = HERE / "factory-verify.json"
+    cfg = json.loads(cfgp.read_text()) if cfgp.exists() else {}
+    tests = cfg.get("tests")
+    if not tests:
+        say("factory-verify: no per-file tests configured for %s (the repo's own check runs elsewhere in this job)" % repo); return 0
+    names = [f["filename"] for f in pr_files(repo, n)]
+    todo = touched_tests(names, tests, lambda c: (root / c).is_file())
+    say("factory-verify: %d touched test file(s): %s" % (len(todo), ", ".join(todo) or "none"))
+    env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")}
+    env.update(tests.get("env", {}))
+    bad = 0
+    for t in todo:
+        argv = [a.replace("{file}", os.path.basename(t)).replace("{dir}", os.path.dirname(t) or ".") for a in tests["argv"]]
+        r = subprocess.run(argv, cwd=str(root), env=env, capture_output=True, text=True, timeout=int(tests.get("timeout", 300)))
+        say("- %s rc %d" % (t, r.returncode))
+        if r.returncode:
+            print((r.stdout + r.stderr)[-3000:]); bad += 1
+    if tests.get("must_touch_a_test") and not todo:
+        say("factory-verify: this repo requires the PR to touch a test; none found"); return 1
+    return 1 if bad else 0
+
+
 if __name__ == "__main__":
-    sys.exit({"classify": cmd_classify, "merge": cmd_merge}[sys.argv[1]]())
+    sys.exit({"classify": cmd_classify, "merge": cmd_merge, "verify": cmd_verify}[sys.argv[1]]())
