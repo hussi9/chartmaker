@@ -1,0 +1,98 @@
+name: Factory gate
+
+# Decides what happens to PRs opened by the factory GitHub App on factory/* branches (chartmaker copy, Dec 4 2026).
+# Low-risk = all of: admitted repo, risk:low, factory/* branch, App author, required checks green, <= 400 lines and 20 files, nothing on
+# the denylist (.github/factory/factory-risk-policy.json). Anything else is labelled needs-hussain and never auto-merged.
+# Chartmaker is not git-linked to Vercel and has no deploy workflow: production moves only by a CLI `vercel deploy --prod`, so a merge to main is
+# not a release. Extra denylist for this repo (in the policy): api/, package.json, package-lock.json, scripts/, vercel.json.
+# It uses pull_request_target so the workflow itself and .github/factory/* always come from the BASE branch, never from the PR (a PR
+# that edits the gate cannot run its own edit). factory-verify runs the PR head's own check script, but only after classify cleared the PR (see that job). Kill switch: repo variable FACTORY_AUTOMERGE
+# must be 'on' to merge; anything else (or unset) turns auto-merge off. FACTORY_APP_LOGIN holds the App bot's login.
+# GitHub Free private repos refuse allow_auto_merge and have no branch protection, so the merge job merges directly, pinned to the
+# verified head sha (the same pattern as scrollbook's auto-merge.yml).
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  classify:
+    name: classify
+    if: startsWith(github.head_ref, 'factory/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ fromJSON(vars.FACTORY_GATE_RUNNER || '["ubuntu-latest"]') }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    outputs:
+      auto: ${{ steps.gate.outputs.auto }}
+      head_sha: ${{ steps.gate.outputs.head_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - id: gate
+        run: python3 .github/factory/factory_gate.py classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          FACTORY_APP_LOGIN: ${{ vars.FACTORY_APP_LOGIN }}
+          FACTORY_AUTOMERGE: ${{ vars.FACTORY_AUTOMERGE }}
+
+  factory-verify:
+    name: factory-verify
+    needs: classify
+    if: needs.classify.outputs.auto == 'true'
+    runs-on: ${{ fromJSON(vars.FACTORY_GATE_RUNNER || '["ubuntu-latest"]') }}
+    timeout-minutes: 25
+    # Read-only token, no secrets referenced. It only runs after classify said "auto": an App-authored factory/* PR that touches
+    # nothing on the denylist (no package*.json, api/, scripts/, vercel.json, .github/), so it cannot change what this job executes.
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.classify.outputs.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: scripts/check.sh (tsc, oxlint, vitest, build, bundle budget, api smoke; e2e skipped)
+        run: SKIP_E2E=1 BUDGET_SOFT=0 bash scripts/check.sh
+
+  merge:
+    name: merge
+    needs: [classify, factory-verify]
+    if: needs.classify.outputs.auto == 'true'
+    runs-on: ${{ fromJSON(vars.FACTORY_GATE_RUNNER || '["ubuntu-latest"]') }}
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - run: python3 .github/factory/factory_gate.py merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ needs.classify.outputs.head_sha }}
+          FACTORY_APP_LOGIN: ${{ vars.FACTORY_APP_LOGIN }}
+          FACTORY_AUTOMERGE: ${{ vars.FACTORY_AUTOMERGE }}
