@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "_note": "Single source for what the software factory may change on its own. Read by services/bin/factory_risk.py (builder) and, as a byte-identical copy at .github/factory/factory-risk-policy.json, by the gate workflow. Filed with the 'Low-risk vs risky test' in 60 System/Standards/Decision rights.md. Dec 4 2026. Change only with CEO (tier 0/1) or Hussain.",
+  "low_risk_requires": "ALL of: admitted repo, risk:low label, factory/* branch, required CI green, <= max_changed_lines and <= max_files, no denylisted path or content.",
+  "risky_means": "anything on the denylist, a risk:high label, or any merge that is a production release of a live revenue site.",
+  "admitted_repos": {
+    "scrollbook": {
+      "github": "hussi9/scrollbook",
+      "issue_prefix": "SB",
+      "base_branch": "main",
+      "auto_merge": false,
+      "release_repo": true,
+      "release_note": "A merge to main runs the CI deploy job (scripts/ci/vercel-prod.mjs deploy) unless the repo variable CD_PAUSED is 'true'. That is a production release of a live site, so factory PRs get needs-hussain and never auto-merge.",
+      "required_checks": [
+        "Build, test, and smoke"
+      ],
+      "verify": null
+    },
+    "aimasterz-workspace": {
+      "github": "hussi9/aimasterz-workspace",
+      "issue_prefix": "AW",
+      "base_branch": "main",
+      "auto_merge": true,
+      "release_repo": false,
+      "release_note": "Internal company repo. No GitHub deploy workflow; a merge to main is not a production release.",
+      "required_checks": [],
+      "verify": "docs-delta",
+      "verify_note": "The repo has no CI yet. The gate workflow's factory-verify job (the merge job needs it) runs the trusted base copy of tools/docs_check.py on the base tree and on the PR tree and fails if the PR adds errors (the pre-commit hook's check, as a delta). required_checks lists external check runs on the PR head sha (none today). pull_request_target runs attach to the base sha, so the gate's own jobs are enforced by needs:, not by required_checks."
+    },
+    "chartmaker": {
+      "github": "hussi9/chartmaker",
+      "issue_prefix": "CM",
+      "base_branch": "main",
+      "auto_merge": true,
+      "release_repo": false,
+      "release_note": "Chartmaker (chartgenie.xyz) is not git-linked to Vercel and has no workflows: production moves only by a CLI `vercel deploy --prod`, so a merge to main is not a release. Verified Dec 4 2026 by Hussain's facts to the CEO.",
+      "required_checks": [],
+      "verify": "check-sh",
+      "verify_note": "No hosted CI. The gate workflow's factory-verify job runs node setup, npm ci and SKIP_E2E=1 scripts/check.sh (tsc, oxlint, vitest, build, bundle budget, api smoke) on the PR head; the merge job needs it.",
+      "poll_enabled": false,
+      "poll_note": "Held: poll must not pick chartmaker issues until the gate PR is merged and FACTORY_AUTOMERGE is set on the repo. Set true then (a policy change: CEO or Hussain).",
+      "extra_deny_paths": [
+        {
+          "id": "chartmaker_api",
+          "regex": "^api/"
+        },
+        {
+          "id": "chartmaker_manifest",
+          "regex": "(^|/)(package\\.json|package-lock\\.json)$"
+        },
+        {
+          "id": "chartmaker_gate_scripts",
+          "regex": "^scripts/"
+        }
+      ]
+    }
+  },
+  "labels": {
+    "low": "risk:low",
+    "high": "risk:high",
+    "hold": "needs-hussain",
+    "never_add": [
+      "auto-fix"
+    ]
+  },
+  "branch_prefix": "factory/",
+  "limits": {
+    "max_changed_lines": 400,
+    "max_files": 20
+  },
+  "deny_paths": [
+    {
+      "id": "payments",
+      "regex": "(^|[^a-z])(payments?|billing|invoices?|stripe|checkout|subscriptions?|paywall|entitlements?|pricing|revenuecat)([^a-z]|$)"
+    },
+    {
+      "id": "auth",
+      "regex": "(^|[^a-z])(auth(?!ors?([^a-z]|$))[a-z]*|login|logout|signin|sign-in|signup|sign-up|session|sessions|oauth|oidc|saml|sso|jwt|passwords?|mfa|2fa|rls)([^a-z]|$)"
+    },
+    {
+      "id": "secrets",
+      "regex": "(^|/)\\.env([^/]*)$|secrets?|credentials?|keychain|doppler|api[-_]?keys?|private[-_]?key|id_rsa|\\.pem$|\\.p12$|\\.key$|\\.keystore$|\\.jks$|service[-_]?role"
+    },
+    {
+      "id": "ci_config",
+      "regex": "^\\.github/|^\\.circleci/|^\\.gitlab-ci|azure-pipelines|^\\.githooks/|^\\.husky/|(^|/)codeowners$|^scripts/ci/"
+    },
+    {
+      "id": "deploy_infra_dns",
+      "regex": "(^|/)vercel\\.json$|^\\.vercel/|(^|/)deployment\\.jsonc?$|wrangler\\.|(^|/)deploy([^a-z]|$)|(^|/)dockerfile|docker-compose|(^|/)infra/|terraform|\\.tf$|\\.tfvars$|(^|/)dns([^a-z]|$)|(^|/)k8s/|(^|/)helm/|(^|/)netlify\\.toml$|(^|/)fly\\.toml$|(^|/)render\\.yaml$"
+    },
+    {
+      "id": "factory_self",
+      "regex": "factory-risk-policy|factory_risk\\.py|factory_gate|factory-gate|bos_factory"
+    }
+  ],
+  "migration_dirs": [
+    "supabase/migrations/",
+    "migrations/",
+    "db/migrations/",
+    "prisma/migrations/",
+    "drizzle/",
+    "alembic/"
+  ],
+  "migration_deny_content": "(auth|billing|payment|stripe|subscription|entitlement|invoice|checkout|paywall|session|password|rls|policy|grant|role)",
+  "lockfiles": [
+    "pnpm-lock.yaml",
+    "package-lock.json",
+    "yarn.lock",
+    "bun.lockb",
+    "bun.lock",
+    "poetry.lock",
+    "pipfile.lock",
+    "cargo.lock",
+    "gemfile.lock",
+    "go.sum",
+    "uv.lock"
+  ],
+  "manifests": [
+    "package.json",
+    "pyproject.toml",
+    "requirements.txt",
+    "cargo.toml",
+    "go.mod",
+    "gemfile"
+  ],
+  "deny_added_content": [
+    {
+      "id": "private_key_block",
+      "regex": "-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    },
+    {
+      "id": "stripe_key",
+      "regex": "\\b(sk|rk|pk)_(live|test)_[A-Za-z0-9]{10,}"
+    },
+    {
+      "id": "aws_key",
+      "regex": "\\bAKIA[0-9A-Z]{16}\\b"
+    },
+    {
+      "id": "github_token",
+      "regex": "\\b(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}"
+    },
+    {
+      "id": "slack_token",
+      "regex": "\\bxox[abprs]-[A-Za-z0-9-]{10,}"
+    },
+    {
+      "id": "jwt_literal",
+      "regex": "\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}"
+    },
+    {
+      "id": "generic_secret_assign",
+      "regex": "(?i)\\b(secret|password|passwd|api[_-]?key|token)\\b\\s*[:=]\\s*['\"][A-Za-z0-9/+_=.-]{16,}['\"]"
+    }
+  ],
+  "gate": {
+    "merge_method": "squash",
+    "auto_merge_repo_variable": "FACTORY_AUTOMERGE",
+    "auto_merge_on_value": "on",
+    "app_login_repo_variable": "FACTORY_APP_LOGIN",
+    "note": "GitHub Free private repos refuse allow_auto_merge and have no branch protection, so the gate job merges directly (PUT /pulls/N/merge pinned to the verified head sha), the same pattern as scrollbook's auto-merge.yml. Auto-merge stays off until the repo variable FACTORY_AUTOMERGE is 'on'; setting it to anything else is the second kill switch."
+  }
+}
