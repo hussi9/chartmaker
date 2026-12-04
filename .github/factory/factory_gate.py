@@ -191,6 +191,18 @@ def cmd_verify():
         say("factory-verify: no per-file tests configured for %s (the repo's own check runs elsewhere in this job)" % repo); return 0
     names = [f["filename"] for f in pr_files(repo, n)]
     todo = touched_tests(names, tests, lambda c: (root / c).is_file())
+    requires = tests.get("requires", {})  # test file -> path (relative to the checkout) its fixtures need; GitHub CI cannot always provide them
+    missing = lambda t: t in requires and not (root / requires[t]).exists()
+    held = [t for t in todo if missing(t)]  # touched but cannot run here: fail closed, a human decides
+    for always in tests.get("always", []):  # tests that run on every PR, touched or not (a failing one blocks the merge)
+        if always not in todo and (root / always).is_file():
+            if missing(always):
+                say("factory-verify: skipping untouched %s (needs %s, which GitHub CI does not have)" % (always, requires[always]))
+            else:
+                todo.append(always)
+    todo = sorted(t for t in todo if t not in held)
+    for t in held:
+        say("- %s CANNOT RUN: needs %s (not in this checkout); a PR that touches it is held for a human" % (t, requires[t]))
     say("factory-verify: %d touched test file(s): %s" % (len(todo), ", ".join(todo) or "none"))
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")}
     env.update(tests.get("env", {}))
@@ -203,7 +215,7 @@ def cmd_verify():
             print((r.stdout + r.stderr)[-3000:]); bad += 1
     if tests.get("must_touch_a_test") and not todo:
         say("factory-verify: this repo requires the PR to touch a test; none found"); return 1
-    return 1 if bad else 0
+    return 1 if (bad or held) else 0
 
 
 if __name__ == "__main__":

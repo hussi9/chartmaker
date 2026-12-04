@@ -88,6 +88,28 @@ class VerifyRun(unittest.TestCase):
             G.pr_files = lambda repo, n, f=files: [{"filename": x} for x in f]
             self.assertEqual(G.cmd_verify(), want)
 
+    def test_always_tests_run_even_when_untouched(self):
+        root = Path(tempfile.mkdtemp()); d = root / "pkg"; d.mkdir()
+        (d / "test_base.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self): self.fail('red on main')\n")
+        here = Path(tempfile.mkdtemp()); (here / "factory-verify.json").write_text(json.dumps({"tests": {
+            "match": r"(^|/)test_[^/]+\.py$", "always": ["pkg/test_base.py", "pkg/test_missing.py"],
+            "argv": ["python3", "-B", "-m", "unittest", "discover", "-s", "{dir}", "-p", "{file}"]}}))
+        G.HERE = here; os.environ.update(REPO="o/r", PR="1", VERIFY_ROOT=str(root))
+        G.pr_files = lambda repo, n: [{"filename": "README.md"}]
+        self.assertEqual(G.cmd_verify(), 1)
+
+    def test_requires_missing_fixture_untouched_skips_touched_fails(self):
+        root = Path(tempfile.mkdtemp()); d = root / "pkg"; d.mkdir()
+        (d / "test_cat.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n")
+        here = Path(tempfile.mkdtemp()); (here / "factory-verify.json").write_text(json.dumps({"tests": {
+            "match": r"(^|/)test_[^/]+\.py$", "always": ["pkg/test_cat.py"], "requires": {"pkg/test_cat.py": "../agents/agents.json"},
+            "argv": ["python3", "-B", "-m", "unittest", "discover", "-s", "{dir}", "-p", "{file}"]}}))
+        G.HERE = here; os.environ.update(REPO="o/r", PR="1", VERIFY_ROOT=str(root))
+        G.pr_files = lambda repo, n: [{"filename": "README.md"}]
+        self.assertEqual(G.cmd_verify(), 0)
+        G.pr_files = lambda repo, n: [{"filename": "pkg/cat.py"}]
+        self.assertEqual(G.cmd_verify(), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
