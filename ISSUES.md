@@ -122,3 +122,11 @@ Until G-02 and G-03 close, no growth claim is made. Zero visits or zero impressi
 ## 2026-11-23 IndexNow key
 
 - Published `public/5025f81b6a64226195617e38228512a0.txt` (commit on `growth/cg-niche-guides`), deployed as `dpl_4mE3oHPqDHZFJqTV5MUucyhWs1gv`, aliased to `chartgenie.xyz` through the API, key file 200 on the live domain. IndexNow submission for the 8 sitemap URLs returned 202 (accepted, key check pending). SignatureMaker's 15 URLs returned 200.
+
+## 2026-12-21 Brand spelling and tool-page text
+
+- **Why:** "chart genie" (two words) had 38 impressions and 3 clicks at average position 6.2 on 13-19 Dec; pie and line pages sat at positions 29-30 over 28 days with about 250 words each.
+- **Change** (`d161fa3`, `growth/chartgenie-brand-name-2026-12-21`): home WebSite schema with `alternateName` "Chart Genie" and the same spelling in crawler text; pie, bar and line titles now "Free ... Maker, No Signup"; three how-to sections each, checked against the chart engine by `src/test/brand-and-tool-pages.test.ts`; sitemap dates follow `toolSections.ts`.
+- **Found and fixed:** the line page FAQ said you can plot several series. Neither paste nor the row editor can set a group, so it was false. It now says one line per chart. **Open (product, not assigned):** multi-series input, which the stacked looks need to be useful with a person's own data.
+- **Checks:** vitest 737/737, tsc, build, bundle budget, api smoke, Playwright 13 passed and 1 skipped. Production `dpl_Ff7EcaDKuJZZQq5DqbFjbHzTxcF6`, `chartgenie.xyz` aliased through the API (old `dpl_4mE3oHPq`); `www` still 307. Live: 9 pages 200, unknown path 404, new text present, service worker registers in clean Chromium. Sitemap resubmitted (204), IndexNow 200 for 4 URLs.
+- **Read on 18 Jan:** position for "chart genie" (6.2 now), pie and line page positions (about 30 now). **Undo:** alias `chartgenie.xyz` back to `dpl_4mE3oHPq`.
