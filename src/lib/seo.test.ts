@@ -111,7 +111,7 @@ describe("structuredDataGraph", () => {
     }
   });
 
-  it("home graph is WebApplication + Organization + WebPage + FAQPage, no BreadcrumbList", () => {
+  it("home graph is WebApplication + Organization + WebPage + FAQPage + WebSite, no BreadcrumbList", () => {
     const graph = structuredDataGraph("/");
     const types = graph["@graph"].map((n) => n["@type"]);
     expect(types).toEqual([
@@ -119,6 +119,7 @@ describe("structuredDataGraph", () => {
       "Organization",
       "WebPage",
       "FAQPage",
+      "WebSite",
     ]);
   });
 
