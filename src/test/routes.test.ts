@@ -34,8 +34,37 @@ describe('route HTTP contract', () => {
     });
   }
 
+  it('serves the blog index and article with visible content and its own metadata', async () => {
+    const path = '/blog/choose-a-bar-or-line-chart';
+    const index = await fetch(`${origin}/blog`);
+    expect(index.status).toBe(200);
+    const listing = await index.text();
+    expect(listing).toContain(`<a href="${path}">Should you use a bar chart or a line chart?`);
+    expect(listing).toContain('<time datetime="2026-12-31">2026-12-31</time>');
+    expect(listing).toContain('compare categories or see a trend over time');
+    const response = await fetch(`${origin}${path}`);
+    expect(response.status).toBe(200);
+    const article = await response.text();
+    expect(article).toContain(`<link rel="canonical" href="https://chartgenie.xyz${path}">`);
+    expect(article).toContain('<meta name="description" content="Pick the right chart');
+    expect(article).toContain('<meta property="og:type" content="article">');
+    expect(article).toContain('By Hussain Sehorewala · Published');
+    expect(article).toContain('Updated <time');
+    expect(article).toContain('<a href="/bar-graph-maker">bar graph maker</a>');
+    const jsonLd = /<script type="application\/ld\+json">([^<]+)<\/script>/.exec(article);
+    expect(JSON.parse(jsonLd?.[1] ?? 'null')).toMatchObject({
+      '@type': 'Article', datePublished: '2026-12-31', dateModified: '2026-12-31',
+      author: { '@type': 'Person', name: 'Hussain Sehorewala' },
+    });
+    expect(await (await fetch(`${origin}${path}/index.html`)).text()).toBe(article);
+    const sitemap = await (await fetch(`${origin}/sitemap.xml`)).text();
+    for (const route of ['/', '/bar-graph-maker', '/chart-maker-no-signup', '/blog', path]) {
+      expect(sitemap).toContain(`<loc>https://chartgenie.xyz${route}</loc>`);
+    }
+  });
+
   it('returns a true 404 for unknown pages and retired embeds', async () => {
-    for (const path of ['/not-a-route', '/embed/test-chart']) {
+    for (const path of ['/not-a-route', '/embed/test-chart', '/blog/missing-post']) {
       const response = await fetch(`${origin}${path}`);
       expect(response.status).toBe(404);
     }

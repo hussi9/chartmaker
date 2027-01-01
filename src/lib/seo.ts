@@ -155,6 +155,7 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 export function buildSitemapXml(
   lastModByPath: Partial<Record<PublishedRoute, string>>,
   today = new Date().toISOString().slice(0, 10),
+  additional: readonly { path: string; lastmod?: string }[] = [],
 ): string {
   const urls = SITEMAP_ENTRIES.map(({ path, changefreq, priority }) => {
     const loc = `${SITE_URL}${path}`;
@@ -162,5 +163,8 @@ export function buildSitemapXml(
     const lastmod = candidate && DATE_ONLY.test(candidate) ? candidate : today;
     return `  <url>\n    <loc>${loc}</loc>\n    <lastmod>${lastmod}</lastmod>\n    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`;
   }).join("\n");
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+  const extra = additional.map(({ path, lastmod }) =>
+    `  <url>\n    <loc>${SITE_URL}${path}</loc>${lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : ''}\n  </url>`,
+  );
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[urls, ...extra].join('\n')}\n</urlset>\n`;
 }
