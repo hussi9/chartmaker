@@ -5,17 +5,17 @@ export const routeMetadata = {
     heading: 'Make a chart from your own numbers'
   },
   '/pie-chart-maker': {
-    title: 'Pie Chart Maker — ChartGenie',
+    title: 'Free Pie Chart Maker, No Signup — ChartGenie',
     description: 'Create a pie chart from your own category values. Start with an illustrative example, edit the rows, and export PNG or SVG.',
     heading: 'Create a pie chart from category values'
   },
   '/bar-graph-maker': {
-    title: 'Bar Graph Maker — ChartGenie',
+    title: 'Free Bar Graph Maker, No Signup — ChartGenie',
     description: 'Compare categories with a bar graph. Edit the example rows or paste your own values, then export PNG or SVG.',
     heading: 'Compare values with a bar graph'
   },
   '/line-graph-maker': {
-    title: 'Line Graph Maker — ChartGenie',
+    title: 'Free Line Graph Maker, No Signup — ChartGenie',
     description: 'Show change over time with a line graph. Edit the example points or paste your own dated values, then export PNG or SVG.',
     heading: 'Show change over time with a line graph'
   },

@@ -31,11 +31,11 @@ function routeHtml(html: string, path: keyof typeof routeMetadata) {
 // sitemap's <lastmod> reflects an actual change instead of a hand-edited date
 // that goes stale the moment content changes. Falls back to the build date if
 // git is unavailable (e.g. a shallow/gitless build sandbox) rather than failing.
-const ROUTE_SOURCE_FILE: Record<PublishedRoute, string> = {
+const ROUTE_SOURCE_FILE: Record<PublishedRoute, string | string[]> = {
   '/': 'src/routes/index.tsx',
-  '/pie-chart-maker': 'src/routes/pie-chart-maker.tsx',
-  '/bar-graph-maker': 'src/routes/bar-graph-maker.tsx',
-  '/line-graph-maker': 'src/routes/line-graph-maker.tsx',
+  '/pie-chart-maker': ['src/routes/pie-chart-maker.tsx', 'src/lib/toolSections.ts'],
+  '/bar-graph-maker': ['src/routes/bar-graph-maker.tsx', 'src/lib/toolSections.ts'],
+  '/line-graph-maker': ['src/routes/line-graph-maker.tsx', 'src/lib/toolSections.ts'],
   '/convert-excel-to-chart': 'src/routes/convert-excel-to-chart.tsx',
   '/chart-for-linkedin-post': 'src/routes/chart-for-linkedin-post.tsx',
   '/export-chart-as-svg': 'src/routes/export-chart-as-svg.tsx',
@@ -44,7 +44,7 @@ const ROUTE_SOURCE_FILE: Record<PublishedRoute, string> = {
 
 function lastModFor(path: PublishedRoute): string | undefined {
   try {
-    const out = execFileSync('git', ['log', '-1', '--format=%cd', '--date=short', '--', ROUTE_SOURCE_FILE[path]], { encoding: 'utf8' }).trim()
+    const out = execFileSync('git', ['log', '-1', '--format=%cd', '--date=short', '--', ...[ROUTE_SOURCE_FILE[path]].flat()], { encoding: 'utf8' }).trim()
     return out || undefined
   } catch {
     return undefined
