@@ -5,6 +5,8 @@ import type { Row, Unit } from '../chart/types';
 
 export type IntakeKind = 'cells' | 'sentence' | 'csv' | 'image' | 'empty';
 
+export interface DroppedColumn { name: string; reason: string }
+
 export interface Detection {
   kind: IntakeKind;
   rows: Row[];
@@ -12,6 +14,7 @@ export interface Detection {
   columns?: string[];
   title?: string;
   warnings: string[];
+  droppedColumns?: DroppedColumn[];
 }
 
 export const MAX_INTAKE_ROWS = 500;
@@ -27,12 +30,12 @@ const FROM_TO = new RegExp(String.raw`^(.*?)\b(?:went|grew|rose|climbed|increase
 
 export interface ParsedValue { value: number; unit?: Unit }
 
-export function parseValue(raw: string): ParsedValue | null {
+export function parseValue(raw: string, decimalComma = false): ParsedValue | null {
   const s = raw.trim();
   const m = /^([$€£¥])?\s*([+-]?)(\d[\d,]*(?:\.\d+)?)\s*([kKmMbB]|%)?$/.exec(s);
   if (!m) return null;
   const [, cur, sign, num, suffix] = m;
-  let value = Number(num.replace(/,/g, ''));
+  let value = decimalComma ? toNumber(num) : Number(num.replace(/,/g, ''));
   if (!Number.isFinite(value)) return null;
   if (sign === '-') value = -value;
   let unit: Unit | undefined;
@@ -46,12 +49,21 @@ export function parseValue(raw: string): ParsedValue | null {
   return { value, unit };
 }
 
+function toNumber(num: string): number {
+  const comma = num.lastIndexOf(',');
+  if (comma === -1) return Number(num);
+  const decimals = num.length - comma - 1;
+  // A comma with exactly 1-2 digits after it is a decimal comma; otherwise commas group thousands.
+  if (decimals === 1 || decimals === 2) return Number(`${num.slice(0, comma).replace(/,/g, '')}.${num.slice(comma + 1)}`);
+  return Number(num.replace(/,/g, ''));
+}
+
 function rowId(i: number): string {
   return `r${i + 1}`;
 }
 
-function finish(kind: IntakeKind, rows: { label: string; value: number; unit?: Unit }[], columns?: string[], title?: string): Detection {
-  const warnings: string[] = [];
+function finish(kind: IntakeKind, rows: { label: string; value: number; unit?: Unit; group?: string }[], columns?: string[], title?: string, extra?: { droppedColumns?: DroppedColumn[]; warnings?: string[] }): Detection {
+  const warnings: string[] = [...(extra?.warnings ?? [])];
   let list = rows;
   if (list.length > MAX_INTAKE_ROWS) {
     warnings.push(`Only the first ${MAX_INTAKE_ROWS} rows were kept (${list.length} pasted).`);
@@ -63,15 +75,15 @@ function finish(kind: IntakeKind, rows: { label: string; value: number; unit?: U
   let best = 0;
   for (const [u, c] of counts) if (c > best) { best = c; unit = u; }
   if (counts.size > 1) warnings.push(`Mixed units; using ${unit}.`);
-  const out: Row[] = list.map((r, i) => ({ id: rowId(i), label: r.label.trim(), value: r.value, ...(unit ? { unit } : {}) }));
-  return { kind, rows: out, unit, columns, title, warnings };
+  const out: Row[] = list.map((r, i) => ({ id: rowId(i), label: r.label.trim(), value: r.value, ...(r.group ? { group: r.group } : {}), ...(r.group ? (r.unit ? { unit: r.unit } : {}) : (unit ? { unit } : {})) }));
+  return { kind, rows: out, unit, columns, title, warnings, droppedColumns: extra?.droppedColumns ?? [] };
 }
 
 function isNumberish(s: string): boolean {
   return VALUE_RE.test(s.trim());
 }
 
-function fromTable(lines: string[][], kind: 'cells' | 'csv'): Detection | null {
+function fromTable(lines: string[][], kind: 'cells' | 'csv', decimalComma = false): Detection | null {
   const cleaned = lines.map((cells) => cells.map((c) => c.trim())).filter((cells) => cells.some(Boolean));
   if (cleaned.length === 0) return null;
   const wide = cleaned.filter((c) => c.length >= 2);
@@ -83,24 +95,50 @@ function fromTable(lines: string[][], kind: 'cells' | 'csv'): Detection | null {
     columns = first;
     body = wide.slice(1);
   }
-  // value column = first column (after the label) where most cells are numbers
+  // series columns = every column (after the label) that is numeric for most rows
   const width = Math.max(...body.map((c) => c.length));
-  let valueCol = -1;
-  for (let col = 1; col < width; col++) {
-    const nums = body.filter((c) => c[col] !== undefined && isNumberish(c[col])).length;
-    if (nums >= Math.ceil(body.length / 2)) { valueCol = col; break; }
+  const droppedColumns: DroppedColumn[] = [];
+  const warnings: string[] = [];
+  for (const c of cleaned) {
+    if (c.length < 2) warnings.push(`Row "${c[0]}" has a label but no value; it was not charted.`);
   }
-  if (valueCol === -1) return null;
-  const rows = body
-    .map((c) => ({ label: c[0], parsed: parseValue(c[valueCol] ?? '') }))
-    .filter((r): r is { label: string; parsed: ParsedValue } => r.parsed !== null && r.label.length > 0)
-    .map((r) => ({ label: r.label, value: r.parsed.value, unit: r.parsed.unit }));
+  const seriesCols: number[] = [];
+  const seriesNames: string[] = [];
+  for (let col = 1; col < width; col++) {
+    const name = (columns?.[col] ?? '').trim() || `Column ${col + 1}`;
+    const cells = body.map((c) => c[col] ?? '');
+    const nonBlank = cells.filter((c) => c !== '');
+    const nums = cells.filter((c) => isNumberish(c)).length;
+    if (nonBlank.length === 0) { droppedColumns.push({ name, reason: 'empty column' }); continue; }
+    if (seriesNames.includes(name)) { droppedColumns.push({ name, reason: 'duplicate header' }); continue; }
+    if (nums === 0) { droppedColumns.push({ name, reason: 'non-numeric' }); continue; }
+    if (nums < Math.ceil(body.length / 2)) { droppedColumns.push({ name, reason: 'few numeric cells' }); continue; }
+    seriesCols.push(col);
+    seriesNames.push(name);
+  }
+  if (seriesCols.length === 0) return null;
+  const multi = seriesCols.length > 1;
+  const rows: { label: string; value: number; unit?: Unit; group?: string }[] = [];
+  for (const c of body) {
+    const label = (c[0] ?? '').trim();
+    if (!label) continue;
+    for (let i = 0; i < seriesCols.length; i++) {
+      const parsed = parseValue(c[seriesCols[i]] ?? '', decimalComma);
+      if (parsed === null) {
+        if (multi) warnings.push(`No value for ${label} / ${seriesNames[i]}; kept as null.`);
+        else warnings.push(`Row "${label}" has no numeric value; it was not charted.`);
+        continue;
+      }
+      rows.push({ label, value: parsed.value, ...(parsed.unit ? { unit: parsed.unit } : {}), ...(multi ? { group: seriesNames[i] } : {}) });
+    }
+  }
   if (rows.length === 0) return null;
-  return finish(kind, rows, columns);
+  return finish(kind, rows, columns, undefined, { droppedColumns, warnings });
 }
 
 function fromLines(lines: string[]): Detection | null {
   const rows: { label: string; value: number; unit?: Unit }[] = [];
+  const warnings: string[] = [];
   for (const raw of lines) {
     const line = raw.replace(/^[-•*]\s+/, '').trim();
     if (!line) continue;
@@ -112,10 +150,12 @@ function fromLines(lines: string[]): Detection | null {
     const l = LEADING.exec(line);
     if (l) {
       const p = parseValue(l[1]);
-      if (p) rows.push({ label: l[2], value: p.value, unit: p.unit });
+      if (p) { rows.push({ label: l[2], value: p.value, unit: p.unit }); continue; }
     }
+    // A line with a label but no value must not vanish without a trace.
+    if (/[A-Za-z]/.test(line)) warnings.push(`Row "${line}" has no value; it was not charted.`);
   }
-  return rows.length ? finish('cells', rows) : null;
+  return rows.length ? finish('cells', rows, undefined, undefined, { warnings }) : null;
 }
 
 function fromSentence(text: string): Detection | null {
@@ -157,6 +197,13 @@ export function detect(text: string): Detection {
 
   if (lines.some((l) => l.includes('\t'))) {
     const r = fromTable(lines.map((l) => l.split('\t')), 'cells');
+    if (r) return r;
+  }
+  // A semicolon file: a cell like "1,200" is thousands there, but "4,2" is a decimal comma.
+  const semiRows = lines.filter((l) => l.includes(';'));
+  if (lines.length >= 2 && semiRows.length >= lines.length - 1) {
+    const parsed = Papa.parse<string[]>(t, { delimiter: ';', skipEmptyLines: true });
+    const r = fromTable(parsed.data, 'csv', true);
     if (r) return r;
   }
   // "3,400" is a number, not two cells: judge CSV-ness with thousands separators removed.
