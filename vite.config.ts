@@ -3,19 +3,21 @@ import { defineConfig } from 'vitest/config'
 import { VitePWA } from 'vite-plugin-pwa'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import { fileURLToPath, URL } from 'node:url'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { PreviewServer, ViteDevServer } from 'vite'
 import { isAppPath, isPublishedRoute, routeMetadata, type PublishedRoute } from './src/lib/routeMetadata.ts'
 import { structuredDataScript, buildSitemapXml } from './src/lib/seo.ts'
 import { initialPageContent } from './src/lib/searchContent.ts'
+import { readBlogPosts, postPath, renderBlog, type BlogPost } from './src/lib/blog.ts'
 
 function routeHtml(html: string, path: keyof typeof routeMetadata) {
   const meta = routeMetadata[path]
   const canonical = `https://chartgenie.xyz${path}`
   return html
-    .replace(/<div id="root">[\s\S]*?<\/div>/, `<div id="root">${initialPageContent(path)}</div>`)
+    .replace(/<div id="root">[\s\S]*?<\/div>/, () => `<div id="root">${initialPageContent(path)}<footer><a href="/blog">Blog</a></footer></div>`)
     .replace(/<title>[^<]*<\/title>/, `<title>${meta.title}</title>`)
     .replace(/<meta name="description" content="[^"]*"\s*\/>/, `<meta name="description" content="${meta.description}" />`)
     .replace(/<link rel="canonical" href="[^"]*"\s*\/>/, `<link rel="canonical" href="${canonical}" />`)
@@ -48,6 +50,38 @@ function lastModFor(path: PublishedRoute): string | undefined {
     return out || undefined
   } catch {
     return undefined
+  }
+}
+
+function sitemap(posts: BlogPost[]) {
+  const lastModByPath = Object.fromEntries(
+    (Object.keys(routeMetadata) as PublishedRoute[]).map((path) => [path, lastModFor(path)]),
+  ) as Partial<Record<PublishedRoute, string>>
+  return buildSitemapXml(lastModByPath, undefined, [
+    { path: '/blog' },
+    ...posts.map((post) => ({ path: postPath(post), lastmod: post.updated })),
+  ])
+}
+
+const blogOutput = (path: string) => join(path.slice(1), 'index.html')
+
+function serveBlog(read: (path: string) => string | undefined) {
+  return (req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void) => {
+    const path = new URL(req.url || '/', 'http://localhost').pathname
+    const isSitemap = path === '/sitemap.xml'
+    if (!isSitemap && path !== '/blog' && !path.startsWith('/blog/')) return next()
+    const canonical = isSitemap ? path : path.replace(/\/index\.html$/, '').replace(/\/$/, '')
+    try {
+      const body = isSitemap || /^\/blog(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)?$/.test(canonical) ? read(canonical) : undefined
+      if (body === undefined) {
+        res.statusCode = 404
+        res.setHeader('Content-Type', 'text/html; charset=utf-8')
+        res.end('<!doctype html><title>Page not found — ChartGenie</title><h1>Page not found</h1><a href="/blog">Back to the blog</a>')
+        return
+      }
+      res.setHeader('Content-Type', isSitemap ? 'application/xml; charset=utf-8' : 'text/html; charset=utf-8')
+      res.end(body)
+    } catch (error) { next(error) }
   }
 }
 
@@ -129,6 +163,12 @@ export default defineConfig({
       }
     },
     configureServer(server: ViteDevServer) {
+      server.middlewares.use(serveBlog((path) => {
+        const posts = readBlogPosts()
+        if (path === '/sitemap.xml') return sitemap(posts)
+        const post = posts.find((candidate) => postPath(candidate) === path)
+        return path === '/blog' || post ? renderBlog(posts, post) : undefined
+      }))
       server.middlewares.use(async (req, res, next) => {
         const path = new URL(req.url || '/', 'http://localhost').pathname
         if (isPublishedRoute(path) && path !== '/') {
@@ -143,8 +183,16 @@ export default defineConfig({
       })
     },
     configurePreviewServer(server: PreviewServer) {
+      server.middlewares.use(serveBlog((path) => {
+        const file = join('dist', path === '/sitemap.xml' ? 'sitemap.xml' : blogOutput(path))
+        return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+      }))
       server.middlewares.use(rejectUnknownPages)
     },
+    },
+    {
+    name: 'emit-published-pages',
+    apply: 'build',
     closeBundle() {
       // NOTE: despite the `published-pages` transformIndexHtml hook above,
       // Vite's production build does not actually invoke it with ctx.path
@@ -165,10 +213,13 @@ export default defineConfig({
           writeFileSync(outputPath, html)
         }
       }
-      const lastModByPath = Object.fromEntries(
-        (Object.keys(routeMetadata) as PublishedRoute[]).map((path) => [path, lastModFor(path)])
-      ) as Partial<Record<PublishedRoute, string>>
-      writeFileSync(join('dist', 'sitemap.xml'), buildSitemapXml(lastModByPath))
+      const posts = readBlogPosts()
+      for (const post of [undefined, ...posts]) {
+        const outputPath = join('dist', blogOutput(post ? postPath(post) : '/blog'))
+        mkdirSync(dirname(outputPath), { recursive: true })
+        writeFileSync(outputPath, renderBlog(posts, post))
+      }
+      writeFileSync(join('dist', 'sitemap.xml'), sitemap(posts))
     }
   }],
   test: {
