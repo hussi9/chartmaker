@@ -1,11 +1,12 @@
 import { routeMetadata, type PublishedRoute } from './routeMetadata.ts';
 import { GUIDE_CONTENT, type GuideSection } from './guideContent.ts';
+import { TOOL_SECTIONS } from './toolSections.ts';
 
 // Shared by the visible app and initial HTML so crawler answers stay in sync.
 export interface SearchContent { answer: string; questions: { question: string; answer: string }[]; sections?: GuideSection[]; cta?: { href: string; label: string } }
 export const searchContent: Record<PublishedRoute, SearchContent> = {
   '/': {
-    answer: 'ChartGenie is a free online chart maker for social posts and slides. Paste spreadsheet rows or enter your own numbers, check the data, choose a chart look, and download a PNG or SVG. Editing and saved charts stay in your browser; an account is optional.',
+    answer: 'ChartGenie (also written Chart Genie) is a free online chart maker for social posts and slides. Paste spreadsheet rows or enter your own numbers, check the data, choose a chart look, and download a PNG or SVG. Editing and saved charts stay in your browser; an account is optional.',
     questions: [
       { question: 'How do I make a chart from spreadsheet data?', answer: 'Copy a label column and a numeric column from Excel or Google Sheets, open Paste numbers, and paste the cells. Review the detected rows and units before choosing a chart. You can also import a CSV file.' },
       { question: 'Which chart should I use?', answer: 'Use bars to compare categories, a line to show change over time, and a pie or donut to show parts of one whole. Start with the message your reader needs to understand, then choose the chart that makes that comparison clear.' },
@@ -13,6 +14,7 @@ export const searchContent: Record<PublishedRoute, SearchContent> = {
     ],
   },
   '/pie-chart-maker': {
+    sections: TOOL_SECTIONS['/pie-chart-maker'],
     answer: 'A pie chart shows how categories contribute to a whole. In ChartGenie, enter category names and positive values, check that they belong to the same total, then choose a pie or donut look. Export the result as PNG for a post or SVG for a scalable graphic.',
     questions: [
       { question: 'Do pie chart values have to add up to 100?', answer: 'No. You can enter counts or amounts; slice sizes represent each value as a share of the total. Use values with the same unit and categories that describe one whole. Review the total before publishing.' },
@@ -21,6 +23,7 @@ export const searchContent: Record<PublishedRoute, SearchContent> = {
     ],
   },
   '/bar-graph-maker': {
+    sections: TOOL_SECTIONS['/bar-graph-maker'],
     answer: 'A bar graph compares values across categories using bar lengths. ChartGenie lets you replace the example rows or paste your own numbers, choose a bar or ranked-bar look, and export PNG or SVG for a presentation or social post.',
     questions: [
       { question: 'What data do I need for a bar graph?', answer: 'Start with category labels and a numeric value for each category. Keep the values in the same unit so bar lengths make a meaningful comparison. Review copied or imported rows before exporting.' },
@@ -37,10 +40,11 @@ export const searchContent: Record<PublishedRoute, SearchContent> = {
     ],
   },
   '/line-graph-maker': {
+    sections: TOOL_SECTIONS['/line-graph-maker'],
     answer: 'A line graph shows how a value changes over time. In ChartGenie, enter a date or period and a numeric value for each point, check the detected rows and units, then choose a line, area or stacked look. Export the chart as PNG for a post or SVG for a slide.',
     questions: [
       { question: 'When should I use a line graph?', answer: 'Use a line graph when the order of the points matters, such as sales by month, a weekly trend or a measurement over several years. Use bars instead when you are comparing unrelated categories.' },
-      { question: 'Can I plot more than one series?', answer: 'Yes. Use stacked or multiple-series looks to compare related series, keep them in the same unit, and label each line so readers can tell them apart.' },
+      { question: 'Can I plot more than one series?', answer: 'Not from your own rows today. Pasted and typed rows hold one label and one value each, so they draw one line. To compare two series, make two charts at the same post size and in the same unit.' },
       { question: 'Does a line graph need an account?', answer: 'No. You can create and export PNG and SVG line charts without signing in. Charts are saved in this browser, so export a JSON backup if you need to keep or move your work.' },
     ],
   },

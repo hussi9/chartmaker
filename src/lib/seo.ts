@@ -101,6 +101,18 @@ export function sharedGraphNodes(): Record<string, unknown>[] {
   ];
 }
 
+// Home only: the site name search engines may show, with the two-word spelling people type.
+export function webSiteLd(): Record<string, unknown> {
+  return {
+    "@type": "WebSite",
+    "@id": `${SITE_URL}/#website`,
+    url: `${SITE_URL}/`,
+    name: "ChartGenie",
+    alternateName: "Chart Genie",
+    publisher: { "@id": `${SITE_URL}/#org` },
+  };
+}
+
 // FAQPage mirrors the Q&A the landing renders on the page itself (same data,
 // same wording), so the markup matches visible text.
 export function faqLd(path: PublishedRoute): Record<string, unknown> {
@@ -122,6 +134,7 @@ export function structuredDataGraph(path: PublishedRoute): {
   const graph = [...sharedGraphNodes(), webPageLd(path), faqLd(path)];
   const breadcrumb = breadcrumbLd(path);
   if (breadcrumb) graph.push(breadcrumb);
+  if (path === "/") graph.push(webSiteLd());
   return { "@context": "https://schema.org", "@graph": graph };
 }
 
